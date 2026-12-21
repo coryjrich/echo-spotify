@@ -323,7 +323,7 @@
 
   <script>
     // =====================================================
-    // CONFIGURATION: Paste your Spotify Client ID below
+    // CONFIGURATION
     // =====================================================
     const CLIENT_ID = "9f1b57f44b8345d29c4fa66579039217";
     const REDIRECT_URI = window.location.origin + window.location.pathname;
@@ -446,45 +446,59 @@
       return ok ? accessToken : null;
     }
 
-    // ===== Spotify API =====
+    // ===== Spotify API (with on-screen debug output) =====
     async function pollCurrentlyPlaying() {
       const token = await getValidToken();
-      if (!token) return;
-
-      const res = await fetch("https://api.spotify.com/v1/me/player/currently-playing", {
-        headers: { Authorization: "Bearer " + token }
-      });
-
-      if (res.status === 204 || res.status === 404) {
-        isPlaying = false;
-        btnPlay.innerHTML = "&#9654;";
+      if (!token) {
+        trackTitle.textContent = "No valid token";
+        trackArtist.textContent = "Tap Sign out & reconnect";
         return;
       }
-      if (!res.ok) return;
 
-      const data = await res.json();
-      if (!data.item) return;
+      try {
+        const res = await fetch("https://api.spotify.com/v1/me/player/currently-playing", {
+          headers: { Authorization: "Bearer " + token }
+        });
 
-      isPlaying = data.is_playing;
-      progressMs = data.progress_ms || 0;
-      durationMs = data.item.duration_ms || 0;
-      lastSyncTime = Date.now();
-      btnPlay.innerHTML = isPlaying ? "&#10074;&#10074;" : "&#9654;";
+        if (res.status === 204 || res.status === 404) {
+          trackTitle.textContent = "Spotify status: " + res.status;
+          isPlaying = false;
+          btnPlay.innerHTML = "&#9654;";
+          return;
+        }
+        if (!res.ok) {
+          trackTitle.textContent = "HTTP " + res.status;
+          trackArtist.textContent = await res.text();
+          return;
+        }
 
-      if (data.item.id !== currentTrackId) {
-        currentTrackId = data.item.id;
-        const title = data.item.name;
-        const artist = data.item.artists.map(a => a.name).join(", ");
-        const album = data.item.album.name;
-        const artUrl = data.item.album.images[0]?.url || "";
+        const data = await res.json();
+        if (!data.item) return;
 
-        trackTitle.textContent = title;
-        trackArtist.textContent = artist;
-        albumArt.src = artUrl;
-        bgBlur.style.backgroundImage = artUrl ? `url('${artUrl}')` : "none";
-        timeTotal.textContent = formatTime(durationMs);
+        isPlaying = data.is_playing;
+        progressMs = data.progress_ms || 0;
+        durationMs = data.item.duration_ms || 0;
+        lastSyncTime = Date.now();
+        btnPlay.innerHTML = isPlaying ? "&#10074;&#10074;" : "&#9654;";
 
-        fetchLyrics(title, data.item.artists[0]?.name || artist, album, Math.round(durationMs / 1000));
+        if (data.item.id !== currentTrackId) {
+          currentTrackId = data.item.id;
+          const title = data.item.name;
+          const artist = data.item.artists.map(a => a.name).join(", ");
+          const album = data.item.album.name;
+          const artUrl = data.item.album.images[0]?.url || "";
+
+          trackTitle.textContent = title;
+          trackArtist.textContent = artist;
+          albumArt.src = artUrl;
+          bgBlur.style.backgroundImage = artUrl ? `url('${artUrl}')` : "none";
+          timeTotal.textContent = formatTime(durationMs);
+
+          fetchLyrics(title, data.item.artists[0]?.name || artist, album, Math.round(durationMs / 1000));
+        }
+      } catch (err) {
+        trackTitle.textContent = "Fetch Error";
+        trackArtist.textContent = err.message || String(err);
       }
     }
 
