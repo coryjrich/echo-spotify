@@ -7,10 +7,12 @@
   <style>
     :root {
       --bg: #0c0c0e;
-      --card: rgba(255, 255, 255, 0.06);
       --text: #f5f5f7;
-      --muted: rgba(245, 245, 247, 0.45);
+      --muted: rgba(245, 245, 247, 0.48);
       --accent: #1db954;
+      --dynamic: #ffffff;
+      --dynamic-glow: rgba(255, 255, 255, 0.28);
+      --standby-amber: #ffb86c;
     }
 
     * {
@@ -84,6 +86,51 @@
       cursor: pointer;
     }
 
+    /* Idle Standby Clock (2000K-2200K warm tint) */
+    #standby-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      background: rgba(8, 7, 6, 0.94);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 1s ease;
+    }
+
+    #standby-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #standby-clock {
+      font-size: 112px;
+      font-weight: 700;
+      letter-spacing: -2px;
+      color: var(--standby-amber);
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 0 40px rgba(255, 184, 108, 0.22);
+      line-height: 1;
+    }
+
+    #standby-date {
+      font-size: 22px;
+      font-weight: 500;
+      color: rgba(255, 184, 108, 0.62);
+      margin-top: 12px;
+      letter-spacing: 0.5px;
+    }
+
+    #standby-hint {
+      position: absolute;
+      bottom: 22px;
+      font-size: 12px;
+      color: rgba(255, 184, 108, 0.28);
+    }
+
     /* Main 960x480 Landscape Dashboard */
     #dashboard {
       position: relative;
@@ -94,17 +141,17 @@
       grid-template-columns: 42% 58%;
       grid-template-rows: 100%;
       gap: 20px;
-      padding: 16px 24px;
+      padding: 14px 24px;
       overflow: hidden;
     }
 
-    /* Left Column: Art + Info + Controls */
+    /* Left Column: Art + Info + Controls + Meta Pills */
     .left-panel {
       display: flex;
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       min-width: 0;
       min-height: 0;
       height: 100%;
@@ -112,8 +159,8 @@
     }
 
     .art-wrap {
-      height: 48vh;
-      max-height: 230px;
+      height: 41vh;
+      max-height: 196px;
       aspect-ratio: 1 / 1;
       flex-shrink: 1;
       border-radius: 14px;
@@ -136,7 +183,7 @@
     }
 
     #track-title {
-      font-size: 19px;
+      font-size: 18px;
       font-weight: 700;
       white-space: nowrap;
       overflow: hidden;
@@ -152,16 +199,22 @@
       text-overflow: ellipsis;
     }
 
-    /* Progress Bar */
+    /* Interactive Progress Bar */
     .progress-wrap {
       width: 100%;
       max-width: 320px;
       flex-shrink: 0;
     }
 
+    .progress-hit {
+      padding: 8px 0;
+      margin: -6px 0;
+      cursor: pointer;
+    }
+
     .progress-bar-bg {
       width: 100%;
-      height: 5px;
+      height: 6px;
       background: rgba(255, 255, 255, 0.18);
       border-radius: 999px;
       overflow: hidden;
@@ -170,9 +223,9 @@
     #progress-fill {
       height: 100%;
       width: 0%;
-      background: #fff;
+      background: var(--dynamic);
       border-radius: 999px;
-      transition: width 0.25s linear;
+      transition: width 0.25s linear, background-color 0.6s ease;
     }
 
     .time-row {
@@ -184,40 +237,84 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* Playback Controls */
+    /* Transport Controls: Shuffle, Prev, Play, Next, Repeat, Heart */
     .controls {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 20px;
+      gap: 12px;
       flex-shrink: 0;
     }
 
     .ctrl-btn {
-      background: rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.09);
       color: #fff;
       border: none;
-      width: 42px;
-      height: 42px;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 18px;
+      font-size: 16px;
       cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.2s ease, color 0.2s ease;
     }
 
     .ctrl-btn:active {
-      transform: scale(0.92);
+      transform: scale(0.9);
       background: rgba(255, 255, 255, 0.22);
     }
 
+    .ctrl-btn.secondary {
+      background: transparent;
+      color: var(--muted);
+      width: 32px;
+      height: 32px;
+      font-size: 15px;
+    }
+
+    .ctrl-btn.secondary.active {
+      color: var(--dynamic);
+    }
+
     .ctrl-btn.play {
-      width: 50px;
-      height: 50px;
-      background: #fff;
-      color: #000;
-      font-size: 20px;
+      width: 48px;
+      height: 48px;
+      background: var(--dynamic);
+      color: #0c0c0e;
+      font-size: 18px;
+      transition: background-color 0.6s ease, transform 0.12s ease;
+    }
+
+    /* Device Badge & Up Next Pill */
+    .meta-pills {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 340px;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .pill {
+      font-size: 11px;
+      color: rgba(245, 245, 247, 0.72);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      padding: 4px 10px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 185px;
+    }
+
+    .pill strong {
+      color: var(--dynamic);
+      font-weight: 600;
     }
 
     /* Right Column: Auto-Scrolling Synced Lyrics */
@@ -253,20 +350,26 @@
       line-height: 1.35;
       color: var(--muted);
       margin: 12px 0;
-      transition: all 0.3s ease;
+      transition: all 0.25s ease;
       transform-origin: left center;
+      cursor: pointer;
+    }
+
+    .lyric-line:active {
+      opacity: 0.7;
     }
 
     .lyric-line.active {
       color: #fff;
       font-size: 25px;
       font-weight: 800;
-      text-shadow: 0 0 22px rgba(255, 255, 255, 0.25);
+      text-shadow: 0 0 22px var(--dynamic-glow);
     }
 
     .lyric-line.plain {
       font-size: 19px;
       color: rgba(245, 245, 247, 0.85);
+      cursor: default;
     }
 
     .status-msg {
@@ -275,7 +378,7 @@
       font-weight: 600;
     }
 
-    /* Subtle Logout Corner Button */
+    /* Subtle Corner Sign Out */
     #logout-btn {
       position: fixed;
       top: 10px;
@@ -283,7 +386,7 @@
       z-index: 3;
       background: transparent;
       border: none;
-      color: rgba(255, 255, 255, 0.2);
+      color: rgba(255, 255, 255, 0.22);
       font-size: 12px;
       cursor: pointer;
     }
@@ -294,8 +397,15 @@
 
   <div id="login-screen">
     <h1>Spotify Display</h1>
-    <p>Display-only dashboard with live synced lyrics. Connects to Spotify remotely and plays zero audio on this device.</p>
+    <p>Display-only dashboard with live synced lyrics, queue peek, tap-to-seek, and standby clock. Plays zero audio on this device.</p>
     <button class="btn-primary" id="login-btn">Connect Spotify</button>
+  </div>
+
+  <!-- Feature 1: Warm Idle Clock / Standby Mode -->
+  <div id="standby-overlay">
+    <div id="standby-clock">12:00</div>
+    <div id="standby-date">Monday, Dec 21</div>
+    <div id="standby-hint">Tap anywhere to show Spotify</div>
   </div>
 
   <div id="dashboard">
@@ -303,7 +413,7 @@
 
     <div class="left-panel">
       <div class="art-wrap">
-        <img id="album-art" src="" alt="Album Art" />
+        <img id="album-art" src="" alt="Album Art" crossOrigin="anonymous" />
       </div>
 
       <div class="track-meta">
@@ -311,9 +421,12 @@
         <div id="track-artist">Play a song on Spotify</div>
       </div>
 
+      <!-- Feature 2: Tap-to-Seek Progress Bar -->
       <div class="progress-wrap">
-        <div class="progress-bar-bg">
-          <div id="progress-fill"></div>
+        <div class="progress-hit" id="progress-hit">
+          <div class="progress-bar-bg">
+            <div id="progress-fill"></div>
+          </div>
         </div>
         <div class="time-row">
           <span id="time-current">0:00</span>
@@ -321,10 +434,20 @@
         </div>
       </div>
 
+      <!-- Feature 3: Shuffle, Prev, Play, Next, Repeat, Heart -->
       <div class="controls">
+        <button class="ctrl-btn secondary" id="btn-shuffle" aria-label="Shuffle" title="Shuffle">&#128256;</button>
         <button class="ctrl-btn" id="btn-prev" aria-label="Previous">&#9198;</button>
         <button class="ctrl-btn play" id="btn-play" aria-label="Play or Pause">&#9654;</button>
         <button class="ctrl-btn" id="btn-next" aria-label="Next">&#9197;</button>
+        <button class="ctrl-btn secondary" id="btn-repeat" aria-label="Repeat" title="Repeat">&#128257;</button>
+        <button class="ctrl-btn secondary" id="btn-like" aria-label="Like Track" title="Save to Liked Songs">&#9825;</button>
+      </div>
+
+      <!-- Feature 4: Active Device Badge & Up Next Queue Peek -->
+      <div class="meta-pills">
+        <div class="pill" id="device-pill" style="display:none;"></div>
+        <div class="pill" id="next-pill" style="display:none;"></div>
       </div>
     </div>
 
@@ -341,7 +464,14 @@
     // =====================================================
     const CLIENT_ID = "9f1b57f44b8345d29c4fa66579039217";
     const REDIRECT_URI = window.location.origin + window.location.pathname;
-    const SCOPES = "user-read-currently-playing user-modify-playback-state";
+    const SCOPES = [
+      "user-read-currently-playing",
+      "user-read-playback-state",
+      "user-modify-playback-state",
+      "user-library-read",
+      "user-library-modify"
+    ].join(" ");
+    const IDLE_TIMEOUT_MS = 60 * 1000; // 60 seconds before warm clock fades in
 
     // State
     let accessToken = localStorage.getItem("sp_access_token");
@@ -350,23 +480,37 @@
 
     let currentTrackId = null;
     let isPlaying = false;
+    let shuffleState = false;
+    let repeatState = "off"; // off | context | track
+    let isLiked = false;
     let progressMs = 0;
     let durationMs = 0;
     let lastSyncTime = Date.now();
+    let lastActiveTime = Date.now();
+    let lastQueueFetch = 0;
     let syncedLyrics = [];
     let activeLyricIndex = -1;
 
     // DOM refs
     const loginScreen = document.getElementById("login-screen");
     const dashboard = document.getElementById("dashboard");
+    const standbyOverlay = document.getElementById("standby-overlay");
+    const standbyClock = document.getElementById("standby-clock");
+    const standbyDate = document.getElementById("standby-date");
     const bgBlur = document.getElementById("bg-blur");
     const albumArt = document.getElementById("album-art");
     const trackTitle = document.getElementById("track-title");
     const trackArtist = document.getElementById("track-artist");
+    const progressHit = document.getElementById("progress-hit");
     const progressFill = document.getElementById("progress-fill");
     const timeCurrent = document.getElementById("time-current");
     const timeTotal = document.getElementById("time-total");
     const btnPlay = document.getElementById("btn-play");
+    const btnShuffle = document.getElementById("btn-shuffle");
+    const btnRepeat = document.getElementById("btn-repeat");
+    const btnLike = document.getElementById("btn-like");
+    const devicePill = document.getElementById("device-pill");
+    const nextPill = document.getElementById("next-pill");
     const lyricsContainer = document.getElementById("lyrics-container");
 
     // ===== PKCE Helpers =====
@@ -460,19 +604,68 @@
       return ok ? accessToken : null;
     }
 
+    // ===== Feature 5: Album Art Color Extraction =====
+    function applyAccentFromImage(img) {
+      try {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        canvas.width = 24;
+        canvas.height = 24;
+        ctx.drawImage(img, 0, 0, 24, 24);
+        const pixels = ctx.getImageData(0, 0, 24, 24).data;
+
+        let r = 0, g = 0, b = 0, count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          const pr = pixels[i], pg = pixels[i + 1], pb = pixels[i + 2];
+          const max = Math.max(pr, pg, pb);
+          const min = Math.min(pr, pg, pb);
+          // Skip overly dark, washed-out white, or flat gray pixels
+          if (max < 45 || min > 225 || max - min < 18) continue;
+          r += pr; g += pg; b += pb; count++;
+        }
+
+        if (count === 0) {
+          document.documentElement.style.setProperty("--dynamic", "#ffffff");
+          document.documentElement.style.setProperty("--dynamic-glow", "rgba(255,255,255,0.28)");
+          return;
+        }
+
+        r = Math.round(r / count);
+        g = Math.round(g / count);
+        b = Math.round(b / count);
+
+        // Lift brightness slightly so text/buttons always pop against dark bg
+        const boost = 1.25;
+        r = Math.min(255, Math.round(r * boost + 20));
+        g = Math.min(255, Math.round(g * boost + 20));
+        b = Math.min(255, Math.round(b * boost + 20));
+
+        document.documentElement.style.setProperty("--dynamic", `rgb(${r}, ${g}, ${b})`);
+        document.documentElement.style.setProperty("--dynamic-glow", `rgba(${r}, ${g}, ${b}, 0.45)`);
+      } catch (e) {
+        document.documentElement.style.setProperty("--dynamic", "#ffffff");
+        document.documentElement.style.setProperty("--dynamic-glow", "rgba(255,255,255,0.28)");
+      }
+    }
+
+    albumArt.addEventListener("load", () => {
+      if (albumArt.src) applyAccentFromImage(albumArt);
+    });
+
     // ===== Spotify API =====
-    async function pollCurrentlyPlaying() {
+    async function pollPlayer() {
       const token = await getValidToken();
       if (!token) return;
 
       try {
-        const res = await fetch("https://api.spotify.com/v1/me/player/currently-playing", {
+        const res = await fetch("https://api.spotify.com/v1/me/player", {
           headers: { Authorization: "Bearer " + token }
         });
 
         if (res.status === 204 || res.status === 404) {
           isPlaying = false;
           btnPlay.innerHTML = "&#9654;";
+          devicePill.style.display = "none";
           return;
         }
         if (!res.ok) return;
@@ -484,8 +677,26 @@
         progressMs = data.progress_ms || 0;
         durationMs = data.item.duration_ms || 0;
         lastSyncTime = Date.now();
+        if (isPlaying) lastActiveTime = Date.now();
+
         btnPlay.innerHTML = isPlaying ? "&#10074;&#10074;" : "&#9654;";
 
+        // Feature 3: Sync Shuffle & Repeat UI
+        shuffleState = Boolean(data.shuffle_state);
+        repeatState = data.repeat_state || "off";
+        btnShuffle.classList.toggle("active", shuffleState);
+        btnRepeat.classList.toggle("active", repeatState !== "off");
+        btnRepeat.innerHTML = repeatState === "track" ? "&#128258;" : "&#128257;";
+
+        // Feature 4: Active Device Badge
+        if (data.device && data.device.name) {
+          devicePill.textContent = data.device.name;
+          devicePill.style.display = "inline-block";
+        } else {
+          devicePill.style.display = "none";
+        }
+
+        // Track Changed
         if (data.item.id !== currentTrackId) {
           currentTrackId = data.item.id;
           const title = data.item.name;
@@ -500,20 +711,85 @@
           timeTotal.textContent = formatTime(durationMs);
 
           fetchLyrics(title, data.item.artists[0]?.name || artist, album, Math.round(durationMs / 1000));
+          checkLikedStatus(currentTrackId);
+          fetchQueue();
+        } else if (Date.now() - lastQueueFetch > 15000) {
+          fetchQueue();
         }
       } catch (err) {
         // Ignore transient network hiccups
       }
     }
 
+    async function checkLikedStatus(trackId) {
+      const token = await getValidToken();
+      if (!token || !trackId) return;
+      try {
+        const res = await fetch(`https://api.spotify.com/v1/me/tracks/contains?ids=${trackId}`, {
+          headers: { Authorization: "Bearer " + token }
+        });
+        if (!res.ok) return;
+        const arr = await res.json();
+        isLiked = Boolean(arr[0]);
+        btnLike.classList.toggle("active", isLiked);
+        btnLike.innerHTML = isLiked ? "&#9829;" : "&#9825;";
+      } catch (e) {}
+    }
+
+    async function toggleLike() {
+      const token = await getValidToken();
+      if (!token || !currentTrackId) return;
+      const nextState = !isLiked;
+      const res = await fetch(`https://api.spotify.com/v1/me/tracks?ids=${currentTrackId}`, {
+        method: nextState ? "PUT" : "DELETE",
+        headers: { Authorization: "Bearer " + token }
+      });
+      if (res.ok || res.status === 200 || res.status === 204) {
+        isLiked = nextState;
+        btnLike.classList.toggle("active", isLiked);
+        btnLike.innerHTML = isLiked ? "&#9829;" : "&#9825;";
+      }
+    }
+
+    async function fetchQueue() {
+      const token = await getValidToken();
+      if (!token) return;
+      lastQueueFetch = Date.now();
+      try {
+        const res = await fetch("https://api.spotify.com/v1/me/player/queue", {
+          headers: { Authorization: "Bearer " + token }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const nextTrack = data.queue && data.queue[0];
+        if (nextTrack && nextTrack.name) {
+          nextPill.innerHTML = `<strong>Next:</strong> ${escapeHtml(nextTrack.name)}`;
+          nextPill.style.display = "inline-block";
+        } else {
+          nextPill.style.display = "none";
+        }
+      } catch (e) {}
+    }
+
     async function sendCommand(method, path) {
       const token = await getValidToken();
       if (!token) return;
+      lastActiveTime = Date.now();
       await fetch("https://api.spotify.com/v1/me/player/" + path, {
         method,
         headers: { Authorization: "Bearer " + token }
       });
-      setTimeout(pollCurrentlyPlaying, 350);
+      setTimeout(pollPlayer, 350);
+    }
+
+    async function seekTo(ms) {
+      if (!durationMs) return;
+      const clamped = Math.max(0, Math.min(durationMs, Math.round(ms)));
+      progressMs = clamped;
+      lastSyncTime = Date.now();
+      progressFill.style.width = `${(clamped / durationMs) * 100}%`;
+      timeCurrent.textContent = formatTime(clamped);
+      await sendCommand("PUT", `seek?position_ms=${clamped}`);
     }
 
     // ===== LRCLIB Synced Lyrics =====
@@ -571,13 +847,39 @@
 
     function renderSyncedLyrics() {
       lyricsContainer.innerHTML = syncedLyrics
-        .map((l, i) => `<div class="lyric-line" id="lyric-${i}">${escapeHtml(l.text)}</div>`)
+        .map((l, i) => `<div class="lyric-line" id="lyric-${i}" data-time="${l.timeMs}">${escapeHtml(l.text)}</div>`)
         .join("");
       lyricsContainer.scrollTop = 0;
+
+      // Feature 2: Tap-a-lyric to seek
+      lyricsContainer.querySelectorAll(".lyric-line").forEach(el => {
+        el.addEventListener("click", () => {
+          const t = Number(el.dataset.time);
+          if (!Number.isNaN(t)) seekTo(t);
+        });
+      });
     }
 
-    // ===== UI Sync Loop (250ms) =====
+    // ===== UI Sync & Standby Clock Loop (250ms) =====
+    function updateStandbyClock() {
+      const now = new Date();
+      let h = now.getHours();
+      const m = String(now.getMinutes()).padStart(2, "0");
+      h = h % 12 || 12;
+      standbyClock.textContent = `${h}:${m}`;
+      standbyDate.textContent = now.toLocaleDateString("en-US", {
+        weekday: "long",
+        month: "short",
+        day: "numeric"
+      });
+
+      const isIdle = !isPlaying && (Date.now() - lastActiveTime > IDLE_TIMEOUT_MS);
+      standbyOverlay.classList.toggle("active", isIdle);
+    }
+
     function tick() {
+      updateStandbyClock();
+
       if (isPlaying && durationMs > 0) {
         const elapsed = Math.min(durationMs, progressMs + (Date.now() - lastSyncTime));
         progressFill.style.width = `${(elapsed / durationMs) * 100}%`;
@@ -617,16 +919,32 @@
       }[c]));
     }
 
-    // ===== Init =====
+    // ===== Event Listeners =====
     document.getElementById("login-btn").addEventListener("click", startLogin);
     document.getElementById("logout-btn").addEventListener("click", () => {
       localStorage.clear();
       window.location.href = REDIRECT_URI;
     });
+    standbyOverlay.addEventListener("click", () => {
+      lastActiveTime = Date.now();
+      standbyOverlay.classList.remove("active");
+    });
+
     document.getElementById("btn-prev").addEventListener("click", () => sendCommand("POST", "previous"));
     document.getElementById("btn-next").addEventListener("click", () => sendCommand("POST", "next"));
-    document.getElementById("btn-play").addEventListener("click", () => {
-      sendCommand("PUT", isPlaying ? "pause" : "play");
+    btnPlay.addEventListener("click", () => sendCommand("PUT", isPlaying ? "pause" : "play"));
+    btnShuffle.addEventListener("click", () => sendCommand("PUT", `shuffle?state=${!shuffleState}`));
+    btnRepeat.addEventListener("click", () => {
+      const next = repeatState === "off" ? "context" : (repeatState === "context" ? "track" : "off");
+      sendCommand("PUT", `repeat?state=${next}`);
+    });
+    btnLike.addEventListener("click", toggleLike);
+
+    progressHit.addEventListener("click", (e) => {
+      if (!durationMs) return;
+      const rect = progressHit.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      seekTo(ratio * durationMs);
     });
 
     (async function init() {
@@ -647,8 +965,8 @@
       if (token) {
         loginScreen.style.display = "none";
         dashboard.style.display = "grid";
-        pollCurrentlyPlaying();
-        setInterval(pollCurrentlyPlaying, 2000);
+        pollPlayer();
+        setInterval(pollPlayer, 2000);
         setInterval(tick, 250);
       }
     })();
