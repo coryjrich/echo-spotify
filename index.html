@@ -412,6 +412,21 @@
       font-weight: 600;
     }
 
+    /* Subtle Corner Rate-Limit Status */
+    #rate-badge {
+      position: fixed;
+      top: 10px;
+      left: 14px;
+      z-index: 6;
+      font-size: 11px;
+      color: rgba(255, 184, 108, 0.9);
+      background: rgba(20, 14, 10, 0.72);
+      border: 1px solid rgba(255, 184, 108, 0.28);
+      border-radius: 999px;
+      padding: 4px 10px;
+      display: none;
+    }
+
     /* Subtle Corner Sign Out */
     #logout-btn {
       position: fixed;
@@ -428,6 +443,7 @@
 </head>
 <body>
   <div id="bg-blur"></div>
+  <div id="rate-badge"></div>
 
   <div id="login-screen">
     <h1>Spotify Display</h1>
@@ -524,6 +540,13 @@
     ].join(" ");
     const IDLE_TIMEOUT_MS = 60 * 1000; // 60 seconds before warm clock fades in
 
+    // Adaptive Polling Intervals (in milliseconds)
+    const POLL_PLAYING_MS = 2500;   // 2.5s while playing (250ms tick keeps lyrics in sync)
+    const POLL_IDLE_MS    = 15000;  // 15s when paused, idle, or in standby clock mode
+    const POLL_HIDDEN_MS  = 30000;  // 30s when tab is hidden or screen is off
+    const QUEUE_REFRESH_MS = 30000; // Refresh queue every 30s while playing
+    const K_BLOCK_UNTIL   = "sp_429_block_until";
+
     // Spotify-style SVG icon strings
     const ICONS = {
       play: `<svg viewBox="0 0 16 16"><path d="M3 1.713a.7.7 0 0 1 1.05-.607l10.89 6.288a.7.7 0 0 1 0 1.212L4.05 14.894A.7.7 0 0 1 3 14.288V1.713z"/></svg>`,
@@ -551,6 +574,7 @@
     let lastQueueFetch = 0;
     let syncedLyrics = [];
     let activeLyricIndex = -1;
+    let pollTimer = null;
 
     // DOM refs
     const loginScreen = document.getElementById("login-screen");
@@ -573,6 +597,7 @@
     const devicePill = document.getElementById("device-pill");
     const nextPill = document.getElementById("next-pill");
     const lyricsContainer = document.getElementById("lyrics-container");
+    const rateBadge = document.getElementById("rate-badge");
 
     // ===== PKCE Helpers =====
     function generateRandomString(len) {
@@ -665,6 +690,54 @@
       return ok ? accessToken : null;
     }
 
+    // ===== Rate-Limit Circuit Breaker Wrapper =====
+    function getBlockedRemainingMs() {
+      const until = Number(localStorage.getItem(K_BLOCK_UNTIL) || 0);
+      return Math.max(0, until - Date.now());
+    }
+
+    function updateRateBadge() {
+      const remaining = getBlockedRemainingMs();
+      if (remaining > 0) {
+        rateBadge.textContent = `Rate limited • resuming in ${Math.ceil(remaining / 1000)}s`;
+        rateBadge.style.display = "block";
+      } else {
+        rateBadge.style.display = "none";
+      }
+    }
+
+    async function spotifyFetch(url, options = {}) {
+      if (getBlockedRemainingMs() > 0) {
+        updateRateBadge();
+        return null;
+      }
+      const token = await getValidToken();
+      if (!token) return null;
+
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          Authorization: "Bearer " + token,
+          ...(options.headers || {})
+        }
+      });
+
+      if (res.status === 429) {
+        const retrySec = Number(res.headers.get("Retry-After"));
+        const waitMs = (Number.isFinite(retrySec) && retrySec > 0 ? retrySec : 60) * 1000;
+        localStorage.setItem(K_BLOCK_UNTIL, String(Date.now() + waitMs));
+        updateRateBadge();
+        return res;
+      }
+
+      if (res.status === 401) {
+        const ok = await refreshAccessToken();
+        if (ok) return spotifyFetch(url, options);
+      }
+
+      return res;
+    }
+
     // ===== Feature 5: Album Art Color Extraction =====
     function applyAccentFromImage(img) {
       try {
@@ -711,26 +784,59 @@
       if (albumArt.src) applyAccentFromImage(albumArt);
     });
 
+    // ===== Adaptive Polling Scheduler =====
+    function scheduleNextPoll(delayMs) {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(pollPlayer, delayMs);
+    }
+
+    function getNextInterval() {
+      if (document.hidden) return POLL_HIDDEN_MS;
+      const blockedMs = getBlockedRemainingMs();
+      if (blockedMs > 0) return Math.min(blockedMs + 1000, 60000);
+      if (isPlaying && !standbyOverlay.classList.contains("active")) return POLL_PLAYING_MS;
+      return POLL_IDLE_MS;
+    }
+
     // ===== Spotify API =====
     async function pollPlayer() {
-      const token = await getValidToken();
-      if (!token) return;
+      if (document.hidden) {
+        scheduleNextPoll(POLL_HIDDEN_MS);
+        return;
+      }
+
+      const blockedMs = getBlockedRemainingMs();
+      if (blockedMs > 0) {
+        updateRateBadge();
+        scheduleNextPoll(Math.min(blockedMs + 1000, 60000));
+        return;
+      }
 
       try {
-        const res = await fetch("https://api.spotify.com/v1/me/player", {
-          headers: { Authorization: "Bearer " + token }
-        });
+        const res = await spotifyFetch("https://api.spotify.com/v1/me/player");
+        if (!res || res.status === 429) {
+          scheduleNextPoll(getNextInterval());
+          return;
+        }
 
         if (res.status === 204 || res.status === 404) {
           isPlaying = false;
           btnPlay.innerHTML = ICONS.play;
           devicePill.style.display = "none";
+          scheduleNextPoll(getNextInterval());
           return;
         }
-        if (!res.ok) return;
+        if (!res.ok) {
+          scheduleNextPoll(POLL_IDLE_MS);
+          return;
+        }
 
         const data = await res.json();
-        if (!data.item) return;
+        if (!data.item) {
+          isPlaying = false;
+          scheduleNextPoll(getNextInterval());
+          return;
+        }
 
         isPlaying = data.is_playing;
         progressMs = data.progress_ms || 0;
@@ -772,22 +878,21 @@
           fetchLyrics(title, data.item.artists[0]?.name || artist, album, Math.round(durationMs / 1000));
           checkLikedStatus(currentTrackId);
           fetchQueue();
-        } else if (Date.now() - lastQueueFetch > 15000) {
+        } else if (isPlaying && Date.now() - lastQueueFetch > QUEUE_REFRESH_MS) {
           fetchQueue();
         }
       } catch (err) {
         // Ignore transient network hiccups
       }
+
+      scheduleNextPoll(getNextInterval());
     }
 
     async function checkLikedStatus(trackId) {
-      const token = await getValidToken();
-      if (!token || !trackId) return;
+      if (!trackId) return;
       try {
-        const res = await fetch(`https://api.spotify.com/v1/me/tracks/contains?ids=${trackId}`, {
-          headers: { Authorization: "Bearer " + token }
-        });
-        if (!res.ok) return;
+        const res = await spotifyFetch(`https://api.spotify.com/v1/me/tracks/contains?ids=${trackId}`);
+        if (!res || !res.ok) return;
         const arr = await res.json();
         isLiked = Boolean(arr[0]);
         btnLike.classList.toggle("active", isLiked);
@@ -796,14 +901,12 @@
     }
 
     async function toggleLike() {
-      const token = await getValidToken();
-      if (!token || !currentTrackId) return;
+      if (!currentTrackId) return;
       const nextState = !isLiked;
-      const res = await fetch(`https://api.spotify.com/v1/me/tracks?ids=${currentTrackId}`, {
-        method: nextState ? "PUT" : "DELETE",
-        headers: { Authorization: "Bearer " + token }
+      const res = await spotifyFetch(`https://api.spotify.com/v1/me/tracks?ids=${currentTrackId}`, {
+        method: nextState ? "PUT" : "DELETE"
       });
-      if (res.ok || res.status === 200 || res.status === 204) {
+      if (res && (res.ok || res.status === 200 || res.status === 204)) {
         isLiked = nextState;
         btnLike.classList.toggle("active", isLiked);
         btnLike.innerHTML = isLiked ? ICONS.heartFilled : ICONS.heartOutline;
@@ -811,14 +914,10 @@
     }
 
     async function fetchQueue() {
-      const token = await getValidToken();
-      if (!token) return;
       lastQueueFetch = Date.now();
       try {
-        const res = await fetch("https://api.spotify.com/v1/me/player/queue", {
-          headers: { Authorization: "Bearer " + token }
-        });
-        if (!res.ok) return;
+        const res = await spotifyFetch("https://api.spotify.com/v1/me/player/queue");
+        if (!res || !res.ok) return;
         const data = await res.json();
         const nextTrack = data.queue && data.queue[0];
         if (nextTrack && nextTrack.name) {
@@ -831,14 +930,9 @@
     }
 
     async function sendCommand(method, path) {
-      const token = await getValidToken();
-      if (!token) return;
       lastActiveTime = Date.now();
-      await fetch("https://api.spotify.com/v1/me/player/" + path, {
-        method,
-        headers: { Authorization: "Bearer " + token }
-      });
-      setTimeout(pollPlayer, 350);
+      await spotifyFetch("https://api.spotify.com/v1/me/player/" + path, { method });
+      scheduleNextPoll(600);
     }
 
     async function seekTo(ms) {
@@ -937,6 +1031,7 @@
 
     function tick() {
       updateStandbyClock();
+      updateRateBadge();
 
       if (isPlaying && durationMs > 0) {
         const elapsed = Math.min(durationMs, progressMs + (Date.now() - lastSyncTime));
@@ -980,12 +1075,17 @@
     // ===== Event Listeners =====
     document.getElementById("login-btn").addEventListener("click", startLogin);
     document.getElementById("logout-btn").addEventListener("click", () => {
+      clearTimeout(pollTimer);
       localStorage.clear();
       window.location.href = REDIRECT_URI;
     });
     standbyOverlay.addEventListener("click", () => {
       lastActiveTime = Date.now();
       standbyOverlay.classList.remove("active");
+      scheduleNextPoll(200);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && accessToken) scheduleNextPoll(300);
     });
 
     document.getElementById("btn-prev").addEventListener("click", () => sendCommand("POST", "previous"));
@@ -1024,7 +1124,6 @@
         loginScreen.style.display = "none";
         dashboard.style.display = "grid";
         pollPlayer();
-        setInterval(pollPlayer, 2000);
         setInterval(tick, 250);
       }
     })();
